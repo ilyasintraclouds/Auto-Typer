@@ -1,0 +1,16 @@
+#!/bin/sh
+# Runs the unit tests before every commit. A failing test stops the commit.
+# Enable once per clone with:  git config core.hooksPath .githooks
+
+if command -v python >/dev/null 2>&1; then
+    PYTHON=python
+else
+    PYTHON=python3
+fi
+
+echo "Running unit tests..."
+if ! "$PYTHON" -m unittest discover -s tests -t . ; then
+    echo ""
+    echo "Unit tests failed: commit aborted. Fix them, or commit with --no-verify to skip."
+    exit 1
+fi

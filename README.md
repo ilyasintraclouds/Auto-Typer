@@ -122,26 +122,32 @@ The **Quick Insert** row under the text area writes the syntax for you:
 
 ## Language Preset
 
-The **Language** dropdown tells Auto Typer which format you are typing into VS
-Code, and it handles that format the way VS Code does while you type it:
+The **Language** dropdown says what you are typing:
 
-| Language | Indent | VS Code indents the next line after |
-| --- | --- | --- |
-| Python | 4 | `:` and an open bracket; dedents after `return`, `pass`, `raise`, `break`, `continue` |
-| JavaScript, TypeScript, React (JSX) | 2 | an open bracket |
-| Java, C, C++, SQL | 4 | an open bracket |
-| YAML | 2 | `key:`, a bare `-` and an open bracket |
-| TOML | 4 | `[` or `{` (multi-line arrays and inline tables) |
-| Markdown | 2 | nothing; it keeps the previous line's indentation |
-| Plain Text | — | types everything exactly as written, with no editor handling |
+- **A code format** (Python, JavaScript, TypeScript, React (JSX), Java, C, C++,
+  SQL, YAML, TOML, Markdown): for typing into VS Code, which auto-indents and
+  auto-closes as you type. Auto Typer undoes both, so the file comes out exactly
+  as written.
+- **Plain Text**: for terminals, chat apps and anything else that does not
+  auto-indent. Every character, indentation included, is typed as is.
 
+Pick the code format when typing into VS Code. With Plain Text, each line's own
+indentation is added on top of what VS Code already indented, so nested lines
+drift further right.
+
+How a code format is typed:
+
+- **Indentation** is written to match the script exactly. After each Enter, Auto
+  Typer clears whatever VS Code indented the new line with and types the
+  script's own indentation. It does not predict VS Code's auto-indent, which
+  changes with the language, its settings and the extensions installed. Blank
+  lines are left empty.
 - **Auto-closed brackets, quotes and tags** never end up doubled. Whatever VS
   Code inserts on its own sits to the right of the caret, so before each new
   line Auto Typer selects to the end of the line and the Enter replaces it.
-- **Indentation** is written to match the script exactly. After each Enter,
-  Auto Typer works out the indentation VS Code just added and adds or removes
-  spaces to reach the script's own. Blank lines keep VS Code's indentation, as
-  they would by hand.
+- **Suggestions** can never swallow a line break. New lines are made with
+  Ctrl+Enter (VS Code's "insert line below"), which a suggestion popup ignores,
+  where Enter would accept the suggestion instead.
 
 ---
 
@@ -190,13 +196,40 @@ Use the following command to execute the script:
 python Typer.py
 ```
 
+## Tests
+
+The unit tests check that every Language Preset types its sample exactly:
+Plain Text character for character, and Python, YAML, TOML, Markdown and
+JavaScript into a model of VS Code that auto-indents, auto-closes brackets and
+pops up suggestions. They also cover the `<KeyPress>` and `<Wait>` tags and both
+Input Modes. Nothing is really typed: the keyboard is replaced by a recorder.
+
+```bash
+python -m unittest discover -s tests -t .
+```
+
+They need nothing beyond Python itself.
+
+### Pre-commit hook
+
+The tests also run on their own before every commit, on your machine, and a
+failing test stops the commit. Git cannot switch a hook on by itself when a
+repository is cloned, so turn it on once, right after cloning:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+`build.bat` runs this for you, so it is already on once you have built. To skip
+the tests for one commit, use `git commit --no-verify`.
+
 ## Building
 
 `build.bat` builds the application folder and then the installer. Pass the
 version as the first argument:
 
 ```bat
-build.bat 2.3.0
+build.bat 2.5.0
 ```
 
 The build needs [Inno Setup 6](https://jrsoftware.org/isdl.php) for the
@@ -223,8 +256,8 @@ ships is the one in the tag.
 2. Tag that commit and push the tag:
 
 ```bash
-git tag -a v2.3.0 -m "Release v2.3.0"
-git push origin v2.3.0
+git tag -a v2.5.0 -m "Release v2.5.0"
+git push origin v2.5.0
 ```
 
 The tag must be `vMAJOR.MINOR.PATCH`; anything else is rejected before the build
@@ -235,6 +268,6 @@ that version, and publishes the GitHub release with
 To redo a release, move the tag and force-push it:
 
 ```bash
-git tag -f -a v2.3.0 -m "Release v2.3.0"
-git push --force origin v2.3.0
+git tag -f -a v2.5.0 -m "Release v2.5.0"
+git push --force origin v2.5.0
 ```

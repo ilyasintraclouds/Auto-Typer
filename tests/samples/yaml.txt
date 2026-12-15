@@ -1,0 +1,32 @@
+# Application config
+name: auto-typer
+version: 1.0.0
+
+server:
+  host: 127.0.0.1
+  port: 8080
+  enabled: true
+
+database:
+  name: app_db
+  pool_size: 10
+  options:
+    timeout: 30
+    retries: 3
+
+users:
+  - name: alice
+    role: admin
+    active: true
+  - name: bob
+    role: guest
+    active: false
+
+logging:
+  level: info
+  file: logs/app.log
+  message: "it's {ready} [now]"
+  tags: [web, api]
+  script: |
+    echo "start"
+    run --fast

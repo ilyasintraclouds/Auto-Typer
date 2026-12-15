@@ -1,5 +1,5 @@
 ; Inno Setup script for Auto Typer.
-; Build the onedir bundle first, then: ISCC /DMyAppVersion=2.3.0 installer.iss
+; Build the onedir bundle first, then: ISCC /DMyAppVersion=2.5.0 installer.iss
 
 #define MyAppName "Auto Typer"
 #define MyAppExeName "Auto Typer.exe"

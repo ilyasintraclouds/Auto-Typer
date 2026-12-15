@@ -1,0 +1,20 @@
+# Project settings
+[project]
+name = "auto-typer"
+version = "2.5.0"
+authors = [
+    { name = "Ilyas", email = "dev@example.com" },
+]
+dependencies = [
+    "pyautogui==0.9.54",
+    "PyQt5==5.15.10",
+]
+
+[tool.typer]
+inline = { delay = 5, speed = "fast" }
+paths = ["src", "tests"]
+enabled = true
+
+[[tool.typer.profiles]]
+name = 'python'
+indent = 4

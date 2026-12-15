@@ -11,6 +11,16 @@ if "%VERSION%"=="" set VERSION=0.0.0
 echo Building version %VERSION%
 echo.
 
+rem Turn on the pre-commit hook that runs the unit tests before every commit.
+rem Git never enables a repository's hooks on clone, so this does it for anyone
+rem who builds. Harmless to repeat, and skipped outside a git checkout.
+git rev-parse --git-dir >nul 2>&1
+if %errorlevel% equ 0 (
+    git config core.hooksPath .githooks
+    echo Pre-commit tests enabled for this clone.
+    echo.
+)
+
 echo Checking for PyInstaller...
 python -m PyInstaller --version >nul 2>&1
 if %errorlevel% neq 0 (

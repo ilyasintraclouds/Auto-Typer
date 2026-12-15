@@ -25,7 +25,7 @@ import tags
 
 # Shown in the title bar, and checked against the release tag by the build
 # workflow: bump this in the release commit, then tag it vMAJOR.MINOR.PATCH.
-VERSION = "2.3.0"
+VERSION = "2.5.0"
 
 
 class Signals(QObject):

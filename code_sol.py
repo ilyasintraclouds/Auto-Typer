@@ -5,41 +5,23 @@ import tags
 
 
 class Profile:
-    """How VS Code behaves while a file of one language is being typed."""
-
-    def __init__(self, indent, indent_after, dedent_after=(), comment=None):
-        # Spaces per indent level, as VS Code inserts them for this language.
+    def __init__(self, indent):
+        # Spaces per indent level VS Code uses for this format, shown in the UI.
         self.indent = indent
-        # A line ending in one of these makes VS Code indent the next line.
-        self.indent_after = set(indent_after)
-        # A line starting with one of these makes VS Code dedent the next line.
-        self.dedent_after = tuple(dedent_after)
-        # A whole-line comment never changes the next line's indentation.
-        self.comment = comment
 
-
-BRACKETS = ("(", "[", "{")
 
 PROFILES = {
-    "Python": Profile(
-        4,
-        BRACKETS + (":",),
-        ("break", "continue", "pass", "raise", "return"),
-        comment="#",
-    ),
-    "JavaScript": Profile(2, BRACKETS, comment="//"),
-    "TypeScript": Profile(2, BRACKETS, comment="//"),
-    "React (JSX)": Profile(2, BRACKETS, comment="//"),
-    "Java": Profile(4, BRACKETS, comment="//"),
-    "C": Profile(4, BRACKETS, comment="//"),
-    "C++": Profile(4, BRACKETS, comment="//"),
-    "SQL": Profile(4, BRACKETS, comment="--"),
-    # YAML indents after "key:" and after a bare "-" list marker.
-    "YAML": Profile(2, BRACKETS + (":", "-")),
-    # TOML only indents inside a multi-line array or inline table.
-    "TOML": Profile(4, ("[", "{")),
-    # Markdown keeps the previous line's indentation and nothing more.
-    "Markdown": Profile(2, ()),
+    "Python": Profile(4),
+    "JavaScript": Profile(2),
+    "TypeScript": Profile(2),
+    "React (JSX)": Profile(2),
+    "Java": Profile(4),
+    "C": Profile(4),
+    "C++": Profile(4),
+    "SQL": Profile(4),
+    "YAML": Profile(2),
+    "TOML": Profile(4),
+    "Markdown": Profile(2),
 }
 
 
@@ -47,86 +29,59 @@ def get_indentation(line):
     return line[: len(line) - len(line.lstrip(" \t"))]
 
 
-def auto_indent_after(profile, line, line_indent):
-    """The indentation VS Code gives the line after `line` when Enter is pressed."""
-    content = line.rstrip(" \t")
-    if not content.strip():
-        # A whitespace-only line passes its indentation straight down.
-        return line_indent
-    if profile.comment and content.lstrip().startswith(profile.comment):
-        return line_indent
-    if content[-1] in profile.indent_after:
-        return line_indent + " " * profile.indent
-    if _starts_with_statement(content, profile.dedent_after):
-        return line_indent[: -profile.indent] if len(line_indent) >= profile.indent else ""
-    return line_indent
+def set_indentation(typer, target):
+    """Replace whatever VS Code auto-indented the new line with `target`.
+
+    How far VS Code indents after Enter depends on the language, its
+    editor.autoIndent setting and the extensions installed (YAML, for one,
+    does not indent after "key:" by default), so it is not predicted. The
+    caret sits on a whitespace-only line here: one typed space guarantees
+    there is something to select, Shift+Home selects back to column 1 (Home
+    on a whitespace-only line goes to column 1), and Backspace clears it.
+    """
+    keys.write(" ")
+    keys.hotkey("shift", "home")
+    keys.press("backspace")
+    if target:
+        keys.write(target)
+    typer.log(f"  Indentation set to {len(target)}")
 
 
-def _starts_with_statement(line, keywords):
-    statement = line.strip()
-    return any(
-        statement == keyword
-        or statement.startswith(keyword + " ")
-        or statement.startswith(keyword + "\t")
-        or statement.startswith(keyword + "(")
-        or statement.startswith(keyword + "#")
-        for keyword in keywords
-    )
+def clear_tail():
+    """Remove what VS Code put right of the caret.
 
-
-def adjust_indentation(typer, current, target, char_interval):
-    # Character counts, not levels: an indent that is not a whole multiple of
-    # the indent size (aligned continuation lines) must survive intact.
-    delta = len(target) - len(current)
-    typer.log(f"  Indent adjust: current={len(current)}, target={len(target)}, delta={delta}")
-
-    if delta < 0:
-        # Shift+Left selects one character per press, then one Backspace
-        # deletes the selection. A Backspace per space would delete a whole tab
-        # stop each time under editor.useTabStops and overshoot column 0.
-        for _ in range(-delta):
-            keys.hotkey("shift", "left")
-            time.sleep(char_interval * 0.2)
-        keys.press("backspace")
-        time.sleep(0.02)
-    elif delta > 0:
-        keys.write(" " * delta)
-        time.sleep(char_interval * 0.5)
+    Everything right of the caret is what VS Code inserted on its own: the
+    brackets, quotes and tags it auto-closed. Shift+End selects it, a typed
+    space replaces it, and Backspace deletes the space; with nothing there the
+    pair changes nothing.
+    """
+    keys.hotkey("shift", "end")
+    keys.write(" ")
+    keys.press("backspace")
 
 
 def press_newline(typer, shift_enter):
-    # Everything right of the caret is what VS Code inserted on its own: the
-    # closing brackets, quotes and tags it auto-closed. Selecting it first
-    # makes Enter replace it, so no auto-closed character survives and no
-    # closer is ever pushed down onto the next line.
-    keys.hotkey("shift", "end")
+    clear_tail()
     if shift_enter:
         keys.hotkey("shift", "enter")
     else:
-        keys.press("enter")
+        # Ctrl+Enter is VS Code's "insert line below". With the caret at the
+        # end of the line it does what Enter does, but a suggestion popup has
+        # no use for it, so it can never accept a suggestion instead of
+        # breaking the line, however late the popup opened.
+        keys.hotkey("ctrl", "enter")
     tags.mark_typed(typer)
 
 
 def clear_auto_closed(typer):
-    # The last line gets no Enter to swallow what VS Code auto-closed. Typing a
-    # space over the selection and deleting it again removes that tail, and
-    # changes nothing when there is no tail.
-    keys.hotkey("shift", "end")
-    keys.press("space")
-    keys.press("backspace")
+    # The last line gets no Enter, so its tail is cleared on its own.
+    clear_tail()
     typer.log("  Cleared auto-closed characters after the last line")
 
 
 def type_text(typer, text, line_delay, language, shift_enter=False):
-    profile = PROFILES[language]
     char_interval = typer.speed_slider.value() / 1000.0
     lines = text.splitlines()
-
-    # The indentation actually sitting on the editor line being typed.
-    current_indent = ""
-    # Tag-only lines eat the newline around them, so several script lines can
-    # land on one editor line. VS Code auto-indents from that whole line.
-    editor_line = None
 
     for line_idx, line in enumerate(lines):
         if typer.stop_flag:
@@ -136,19 +91,15 @@ def type_text(typer, text, line_delay, language, shift_enter=False):
         segments = tags.parse_line(line)
 
         # A line holding nothing but tags is the action itself, so it gets no
-        # newline and takes no part in the indentation bookkeeping.
+        # newline and takes no part in the indentation handling.
         if tags.line_is_tags_only(segments):
             tags.type_segments(typer, tags.actions_only(segments), char_interval)
             continue
 
-        if editor_line is None:
-            editor_line = ""
-
-        # The indentation is written by adjust_indentation, never typed, so the
-        # editor's own auto-indent is corrected rather than added to.
+        # The indentation is written by set_indentation, never typed with the
+        # line, so it replaces the editor's auto-indent instead of adding to it.
         tags.strip_leading_indent(segments)
         tags.type_segments(typer, segments, char_interval)
-        editor_line += line
 
         if line_idx == len(lines) - 1:
             if _ends_with_text(segments):
@@ -160,32 +111,13 @@ def type_text(typer, text, line_delay, language, shift_enter=False):
         press_newline(typer, shift_enter)
         typer.log(f"Line {line_idx + 1}: pressed Enter")
 
-        if editor_line.strip():
-            line_indent = current_indent
-            full_line = line_indent + editor_line.lstrip(" \t")
-        else:
-            # A blank line keeps whatever VS Code auto-indented it with, and
-            # that is what the next line inherits.
-            full_line = current_indent
-            line_indent = current_indent
-        auto_indent = auto_indent_after(profile, full_line, line_indent)
-        editor_line = None
-
         next_index = tags.next_typed_index(lines, line_idx + 1)
-        if next_index is None:
-            current_indent = auto_indent
-        else:
-            time.sleep(0.2)  # Give VS Code time to auto-indent
+        if next_index is not None:
+            time.sleep(0.1)  # Let VS Code finish its auto-indent first
             next_line = lines[next_index]
-            if next_line.strip():
-                target = get_indentation(next_line)
-                typer.log(f"  auto_indent={len(auto_indent)}, target={len(target)}")
-                adjust_indentation(typer, auto_indent, target, char_interval)
-                current_indent = target
-            else:
-                # Leave a blank line's auto-indent alone: VS Code trims it once
-                # the caret leaves, and the line after it needs it to inherit.
-                current_indent = auto_indent
+            # A blank line is left empty, not filled with trailing spaces.
+            target = get_indentation(next_line) if next_line.strip() else ""
+            set_indentation(typer, target)
 
         if line_delay > 0:
             time.sleep(line_delay)

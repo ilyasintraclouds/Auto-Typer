@@ -1,0 +1,9 @@
+Dear team,
+
+    This line is indented by four spaces.
+	This one by a tab.
+Brackets ( [ { stay as typed } ] ) and "quotes" too.
+  def not_python():
+      return "typed as is"
+
+Thanks!

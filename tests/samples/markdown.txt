@@ -1,0 +1,26 @@
+# Auto Typer
+
+A **small** tool that types your text. See the [docs](https://example.com/docs).
+
+## Features
+
+- Types code into VS Code
+  - with the right indentation
+  - and no doubled brackets (like this)
+- Presses keys with `<KeyPress>` tags
+
+1. Paste the text
+2. Pick a language
+   - YAML, TOML, Markdown
+3. Press "Start"
+
+```python
+def hello(name):
+    print(f"Hello, {name}!")
+```
+
+> Quoted text with 'single' quotes.
+
+| Option | Value |
+| ------ | ----- |
+| Delay  | 5 sec |
