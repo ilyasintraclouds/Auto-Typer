@@ -17,8 +17,9 @@ from PyQt5.QtGui import (
     QFont, QIcon, QKeySequence, QPixmap, QPainter, QColor, QPolygon
 )
 import pyautogui
+import code_sol
+import keys
 import plain_text_sol
-import python_sol
 import tags
 
 
@@ -43,25 +44,7 @@ def resource_path(relative_path):
 
 
 class AutoTyper(QMainWindow):
-    AUTO_CLOSE_PAIRS = {
-        '(': ')',
-        '{': '}',
-        '[': ']',
-        '"': '"',
-    }
-    AUTO_INDENT_CHARS = {'(', '{', '[', ':'}
-
-    LANG_INDENT = {
-        "Plain Text": 0,  # Plain text with no indentation
-        "Python": 4,
-        "JavaScript": 2,
-        "TypeScript": 2,
-        "React (JSX)": 2,
-        "Java": 4,
-        "C": 4,
-        "C++": 4,
-        "SQL": 4,
-    }
+    PLAIN_TEXT = "Plain Text"
 
     def __init__(self):
         super().__init__()
@@ -82,8 +65,8 @@ class AutoTyper(QMainWindow):
         self.stop_flag = False
         self.typing_thread = None
         self.current_line = 0
-        self.indent_size = 4
-        self.use_tabs = False
+        self.keys_settled = False
+        self.failsafe_hit = False
         pyautogui.FAILSAFE = True
 
     def setup_logging(self):
@@ -162,6 +145,31 @@ class AutoTyper(QMainWindow):
             self.logger.warning(f"Could not draw the dropdown arrow: {error}")
         return ""
 
+    def make_spin_arrow(self, direction, color):
+        # Styling QSpinBox's buttons throws away the arrows Qt would have drawn,
+        # and a CSS border triangle renders as a rectangle inside a subcontrol,
+        # so the arrows have to be real images too.
+        try:
+            folder = os.path.dirname(self.recent_keys_path())
+            path = os.path.join(folder, f"spin_{direction}_{color.lstrip('#')}.png")
+            pixmap = QPixmap(9, 6)
+            pixmap.fill(Qt.transparent)
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(color))
+            if direction == "up":
+                corners = [QPoint(0, 5), QPoint(8, 5), QPoint(4, 0)]
+            else:
+                corners = [QPoint(0, 0), QPoint(8, 0), QPoint(4, 5)]
+            painter.drawPolygon(QPolygon(corners))
+            painter.end()
+            if pixmap.save(path, "PNG"):
+                return path.replace("\\", "/")
+        except OSError as error:
+            self.logger.warning(f"Could not draw the spin box arrow: {error}")
+        return ""
+
     def save_recent_keys(self):
         try:
             with open(self.recent_keys_path(), "w", encoding="utf-8") as handle:
@@ -212,17 +220,57 @@ class AutoTyper(QMainWindow):
                 padding: 0 10px;
                 color: #cba6f7;
             }
-            QSpinBox, QComboBox {
+            QComboBox {
                 background-color: #181825;
                 color: #cdd6f4;
                 border: 2px solid #313244;
                 border-radius: 8px;
                 padding: 4px 6px;
                 min-width: 90px;
-            }
-            QComboBox {
                 max-height: 30px;
             }
+            QComboBox:disabled {
+                color: #6c7086;
+                border: 2px solid #262637;
+            }
+            QSpinBox {
+                background-color: #181825;
+                color: #cdd6f4;
+                border: 2px solid #313244;
+                border-radius: 8px;
+                padding: 4px 24px 4px 8px;
+                min-width: 90px;
+                min-height: 22px;
+            }
+            QSpinBox:focus { border: 2px solid #89b4fa; }
+            QSpinBox::up-button {
+                subcontrol-origin: border;
+                subcontrol-position: top right;
+                background-color: #313244;
+                border: none;
+                border-top-right-radius: 6px;
+                width: 20px;
+                margin: 2px 2px 0 0;
+            }
+            QSpinBox::down-button {
+                subcontrol-origin: border;
+                subcontrol-position: bottom right;
+                background-color: #313244;
+                border: none;
+                border-bottom-right-radius: 6px;
+                width: 20px;
+                margin: 0 2px 2px 0;
+            }
+            QSpinBox::up-button:hover, QSpinBox::down-button:hover {
+                background-color: #45475a;
+            }
+            QSpinBox::up-button:pressed, QSpinBox::down-button:pressed {
+                background-color: #585b70;
+            }
+            QSpinBox::up-arrow { __SPIN_UP__ }
+            QSpinBox::down-arrow { __SPIN_DOWN__ }
+            QSpinBox::up-arrow:hover { __SPIN_UP_HOVER__ }
+            QSpinBox::down-arrow:hover { __SPIN_DOWN_HOVER__ }
             QComboBox::drop-down {
                 border: none;
                 width: 22px;
@@ -296,6 +344,18 @@ class AutoTyper(QMainWindow):
             QPushButton#logBtn:hover {
                 background-color: #b4f0b0;
             }
+            QPushButton#clearBtn {
+                background-color: #313244;
+                color: #cdd6f4;
+                padding: 6px 14px;
+                font-size: 12px;
+                font-weight: normal;
+                border-radius: 8px;
+            }
+            QPushButton#clearBtn:hover {
+                background-color: #45475a;
+                color: #89b4fa;
+            }
             QPushButton#tagBtn {
                 background-color: #cba6f7;
                 color: #1e1e2e;
@@ -356,6 +416,15 @@ class AutoTyper(QMainWindow):
             "__ARROW_HOVER__",
             f"image: url({arrow_hover});" if arrow_hover else fallback % "#89b4fa",
         )
+        for marker, direction, color in (
+            ("__SPIN_UP__", "up", "#cdd6f4"),
+            ("__SPIN_DOWN__", "down", "#cdd6f4"),
+            ("__SPIN_UP_HOVER__", "up", "#89b4fa"),
+            ("__SPIN_DOWN_HOVER__", "down", "#89b4fa"),
+        ):
+            path = self.make_spin_arrow(direction, color)
+            # With no image Qt falls back to its own arrow, which still reads fine.
+            style = style.replace(marker, f'image: url("{path}");' if path else "")
         self.setStyleSheet(style)
 
     def build_layout(self):
@@ -387,7 +456,23 @@ class AutoTyper(QMainWindow):
             "A space starts the next press:  <KeyPress> Right Right Right <KeyPress>\n"
             "A tag-only line types no newline - use <KeyPress> Enter <KeyPress>"
         )
+        self.text_edit.textChanged.connect(self.update_counts)
         text_layout.addWidget(self.text_edit)
+
+        counts_row = QHBoxLayout()
+        self.counts_label = QLabel()
+        self.counts_label.setStyleSheet("color: #9399b2; font-size: 12px;")
+        counts_row.addWidget(self.counts_label)
+        counts_row.addStretch()
+        clear_btn = QPushButton("Clear")
+        clear_btn.setObjectName("clearBtn")
+        clear_btn.setCursor(Qt.PointingHandCursor)
+        clear_btn.setToolTip("Clear the text (Undo with Ctrl+Z)")
+        clear_btn.clicked.connect(self.clear_text)
+        counts_row.addWidget(clear_btn)
+        text_layout.addLayout(counts_row)
+        self.update_counts()
+
         main.addWidget(text_group)
 
         tag_group = QGroupBox("Quick Insert")
@@ -446,6 +531,7 @@ class AutoTyper(QMainWindow):
         self.delay_spin.setRange(0, 60)
         self.delay_spin.setValue(5)
         self.delay_spin.setSuffix(" sec")
+        self.delay_spin.setToolTip("Time to switch to the target window")
         l1.addWidget(QLabel("Delay:"))
         l1.addWidget(self.delay_spin)
         controls.addWidget(g1)
@@ -481,8 +567,14 @@ class AutoTyper(QMainWindow):
         g4 = QGroupBox("Language Preset")
         l4 = QHBoxLayout(g4)
         self.lang_combo = QComboBox()
-        self.lang_combo.addItems(sorted(self.LANG_INDENT.keys()))
-        self.lang_combo.setCurrentText("Plain Text")
+        self.lang_combo.addItems(
+            sorted([self.PLAIN_TEXT, *code_sol.PROFILES], key=str.lower)
+        )
+        self.lang_combo.setCurrentText(self.PLAIN_TEXT)
+        self.lang_combo.setToolTip(
+            "Pick the format you are typing into VS Code. Brackets, quotes and\n"
+            "indentation are then handled the way VS Code does for that format."
+        )
         self.lang_combo.currentTextChanged.connect(self.on_language_changed)
         
         # Ensure dropdown has scrollbar and limited height
@@ -493,20 +585,44 @@ class AutoTyper(QMainWindow):
         self.indent_info_label = QLabel("(4 spaces)")
         self.indent_info_label.setStyleSheet("color: #a6e3a1; font-weight: bold;")
         l4.addWidget(self.indent_info_label)
+        l4.addStretch()
         options.addWidget(g4)
+
+        g_mode = QGroupBox("Input Mode")
+        l_mode = QHBoxLayout(g_mode)
+        self.mode_combo = QComboBox()
+        self.mode_combo.addItem("Standard", keys.STANDARD)
+        self.mode_combo.addItem("Real Keystrokes", keys.REAL)
+        if keys.real_supported():
+            self.mode_combo.setToolTip(
+                "Standard: virtual key input (pyautogui), fine for most apps.\n"
+                "Real Keystrokes: hardware scan codes (pydirectinput), for apps\n"
+                "that ignore virtual keys: games, remote desktops, DirectInput."
+            )
+        else:
+            self.mode_combo.setEnabled(False)
+            self.mode_combo.setToolTip(keys.real_unavailable_reason())
+        l_mode.addWidget(QLabel("Mode:"))
+        # Wide enough for the longest mode name plus the dropdown arrow.
+        # The window stylesheet's min-width beats setMinimumWidth, so the
+        # width has to be raised in a stylesheet too.
+        mode_width = self.mode_combo.fontMetrics().horizontalAdvance("Real Keystrokes") + 40
+        self.mode_combo.setStyleSheet(f"QComboBox {{ min-width: {mode_width}px; }}")
+        l_mode.addWidget(self.mode_combo)
+        l_mode.addStretch()
+        options.addWidget(g_mode)
 
         g5 = QGroupBox("Features")
         l5 = QVBoxLayout(g5)
-        self.handle_autoclose = QCheckBox("Handle auto-closing brackets (Right Arrow to exit)")
-        self.handle_autoclose.setChecked(True)
-        l5.addWidget(self.handle_autoclose)
-        self.handle_indent = QCheckBox("Handle auto-indentation (space-based adjustment)")
-        self.handle_indent.setChecked(True)
-        l5.addWidget(self.handle_indent)
-        self.detailed_logging = QCheckBox("Enable detailed logging (to file)")
+        self.detailed_logging = QCheckBox("Detailed logging (to file)")
         self.detailed_logging.setChecked(False)
+        self.detailed_logging.setToolTip("Write every step of a run to the log file")
         l5.addWidget(self.detailed_logging)
-        self.shift_enter = QCheckBox("Use Shift+Enter for new lines (chat apps: avoids sending)")
+        self.shift_enter = QCheckBox("Shift+Enter for new lines")
+        self.shift_enter.setToolTip(
+            "Press Shift+Enter instead of Enter between lines.\n"
+            "For chat apps, where Enter would send the message."
+        )
         self.shift_enter.setChecked(False)
         l5.addWidget(self.shift_enter)
         options.addWidget(g5)
@@ -515,6 +631,7 @@ class AutoTyper(QMainWindow):
         log_btn.setObjectName("logBtn")
         log_btn.setCursor(Qt.PointingHandCursor)
         log_btn.clicked.connect(self.open_logs_folder)
+        log_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         options.addWidget(log_btn)
 
         main.addLayout(options)
@@ -598,24 +715,30 @@ class AutoTyper(QMainWindow):
         self.save_recent_keys()
 
     def on_language_changed(self, lang):
-        self.indent_size = self.LANG_INDENT.get(lang, 4)
-        
-        # For Plain Text, automatically uncheck auto-closing and auto-indentation
-        if lang == "Plain Text":
-            self.handle_autoclose.setChecked(False)
-            self.handle_autoclose.setEnabled(False)
-            self.handle_indent.setChecked(False)
-            self.handle_indent.setEnabled(False)
-            self.indent_info_label.setText("(plain text)")
-            self.indent_info_label.setStyleSheet("color: #f38ba8; font-weight: bold;")
+        profile = code_sol.PROFILES.get(lang)
+        if profile is None:
+            self.indent_info_label.hide()
+            self.log(f"Language set to {lang}")
         else:
-            # Re-enable the checkboxes when switching from Plain Text
-            self.handle_autoclose.setEnabled(True)
-            self.handle_indent.setEnabled(True)
-            self.indent_info_label.setStyleSheet("color: #a6e3a1; font-weight: bold;")
-            self.indent_info_label.setText(f"({self.indent_size} spaces)")
-        
-        self.log(f"Language set to {lang}, indent size = {self.indent_size}")
+            self.indent_info_label.setText(f"({profile.indent} spaces)")
+            self.indent_info_label.show()
+            self.log(f"Language set to {lang}, indent size = {profile.indent}")
+
+    def update_counts(self):
+        text = self.text_edit.toPlainText()
+        chars = len(text)
+        lines = len(text.split("\n"))
+        self.counts_label.setText(
+            f"{chars:,} character{'' if chars == 1 else 's'} \u00b7 "
+            f"{lines:,} line{'' if lines == 1 else 's'}"
+        )
+
+    def clear_text(self):
+        # Through the cursor rather than clear(), so Ctrl+Z can bring it back.
+        cursor = self.text_edit.textCursor()
+        cursor.select(cursor.Document)
+        cursor.removeSelectedText()
+        self.text_edit.setFocus()
 
     def update_speed_label(self, val):
         if val < 30:   text = "Very Fast"
@@ -652,12 +775,16 @@ class AutoTyper(QMainWindow):
             return
 
         self.stop_flag = False
+        self.failsafe_hit = False
         self.current_line = 0
+        mode = self.mode_combo.currentData()
+        keys.set_mode(mode)
+        self.mode_combo.setEnabled(False)
         self.start_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.status_label.setText("Status: Starting...")
         self.status_label.setStyleSheet("color: #9399b2;")
-        self.log("--- New typing session ---")
+        self.log(f"--- New typing session ({self.mode_combo.currentText()} mode) ---")
         self.typing_thread = threading.Thread(target=self.typing_worker, daemon=True)
         self.typing_thread.start()
 
@@ -679,248 +806,25 @@ class AutoTyper(QMainWindow):
         self.signals.countdown_update.emit(0)
         text = self.text_edit.toPlainText()
 
-        handle_autoclose = self.handle_autoclose.isChecked()
-        handle_indent = self.handle_indent.isChecked()
         shift_enter = self.shift_enter.isChecked()
         language = self.lang_combo.currentText()
-        self.use_tabs = False
+        self.keys_settled = False
 
-        self._type_text(
-            text,
-            line_delay,
-            handle_autoclose,
-            handle_indent,
-            shift_enter,
-            language,
-        )
+        try:
+            self._type_text(text, line_delay, shift_enter, language)
+        except keys.failsafe_errors():
+            # Mouse thrown into a screen corner: the failsafe panic button.
+            self.stop_flag = True
+            self.failsafe_hit = True
+            self.logger.warning("Stopped by the failsafe (mouse in a screen corner)")
+        finally:
+            self.signals.typing_finished.emit()
 
-        self.signals.typing_finished.emit()
-
-    def _type_text(
-        self,
-        text,
-        line_delay,
-        handle_autoclose,
-        handle_indent,
-        shift_enter=False,
-        language=None,
-    ):
-        if language == "Plain Text" or (not handle_autoclose and not handle_indent):
-            plain_text_sol.type_text(self, text, line_delay, shift_enter)
-            return
-
-        if language == "Python":
-            python_sol.type_text(
-                self,
-                text,
-                line_delay,
-                handle_autoclose,
-                handle_indent,
-                shift_enter,
-            )
-            return
-
-        char_interval = self.speed_slider.value() / 1000.0
-        lines = text.splitlines()
-
-        pending_closes = []
-        current_indent_str = ""
-        # Tag-only lines eat the newline around them, so several script lines
-        # can land on one editor line. VS Code auto-indents from that whole
-        # line, not from the last script line that fed it.
-        editor_line = None
-        editor_indent = ""
-
-        for line_idx, line in enumerate(lines):
-            if self.stop_flag:
-                return
-
-            self.report_line(line_idx + 1)
-            original_indent = self._get_indentation(line)
-            segments = tags.parse_line(line)
-
-            # A line holding nothing but tags is the action itself, so it gets no
-            # newline and takes no part in the indentation bookkeeping.
-            if tags.line_is_tags_only(segments):
-                tags.type_segments(
-                    self,
-                    tags.actions_only(segments),
-                    char_interval,
-                    False,
-                    pending_closes,
-                )
-                continue
-
-            if editor_line is None:
-                editor_line = ""
-                editor_indent = original_indent
-
-            # Only strip the leading whitespace when _adjust_indentation is the
-            # one writing it. With indentation handling off this must stay a
-            # verbatim passthrough: every character, indentation included.
-            if handle_indent:
-                tags.strip_leading_indent(segments)
-
-            tags.type_segments(
-                self, segments, char_interval, handle_autoclose, pending_closes
-            )
-            editor_line += line
-
-            if tags.types_newline(lines, line_idx):
-                if shift_enter:
-                    pyautogui.hotkey('shift', 'enter')
-                    self.log(f"Line {line_idx+1}: pressed Shift+Enter")
-                else:
-                    pyautogui.press('enter')
-                    self.log(f"Line {line_idx+1}: pressed Enter")
-
-                next_index = tags.next_typed_index(lines, line_idx + 1)
-
-                if handle_indent and next_index is not None:
-                    time.sleep(0.2)  # Give VS Code time to auto‑indent
-                    next_indent = self._get_indentation(lines[next_index])
-
-                    last_non_space = editor_line.rstrip(' \t')
-                    triggers_indent = last_non_space and last_non_space[-1] in self.AUTO_INDENT_CHARS
-                    if triggers_indent:
-                        auto_indent = current_indent_str + " " * self.indent_size
-                        self.log(f"  Line ends with '{last_non_space[-1]}', VS Code auto-indented")
-                    else:
-                        auto_indent = current_indent_str
-
-                    self.log(f"  auto_indent = '{auto_indent}' (len={len(auto_indent)})")
-                    self.log(f"  next_indent = '{next_indent}' (len={len(next_indent)})")
-
-                    self._adjust_indentation(auto_indent, next_indent, char_interval)
-                    current_indent_str = next_indent
-                else:
-                    current_indent_str = editor_indent
-
-                editor_line = None
-
-                if line_delay > 0:
-                    time.sleep(line_delay)
-
-    def _get_indentation(self, line):
-        indent = ""
-        for ch in line:
-            if ch in (' ', '\t'):
-                indent += ch
-            else:
-                break
-        return indent
-
-    def _indent_level(self, indent_str):
-        return len(indent_str) // self.indent_size if self.indent_size > 0 else 0
-
-    def _adjust_indentation(self, current_indent, target_indent, char_interval):
-        # Character counts, not levels: an indent that is not a whole multiple
-        # of indent_size (aligned continuation lines) must survive intact.
-        delta = len(target_indent) - len(current_indent)
-
-        self.log(f"  Indent adjust: current={len(current_indent)}, target={len(target_indent)}, delta={delta}")
-
-        if delta == 0:
-            return
-
-        # No End here. Straight after Enter the caret already sits at the end of
-        # the auto-indent, and End would jump it past anything VS Code pushed
-        # down onto this line (an auto-closed ), } or the tail of a docstring).
-
-        if delta < 0:
-            # Shift+Left selects exactly one character each press, then a single
-            # Backspace deletes the selection. Pressing Backspace once per space
-            # instead would delete a whole tab stop per press under
-            # editor.useTabStops (a VS Code default) and blow past column 0.
-            for _ in range(-delta):
-                pyautogui.hotkey('shift', 'left')
-                time.sleep(char_interval * 0.2)
-            pyautogui.press('backspace')
-            time.sleep(0.02)
-            self.log(f"  Removed {-delta} char(s) (Shift+Left x{-delta}, Backspace)")
+    def _type_text(self, text, line_delay, shift_enter, language):
+        if language in code_sol.PROFILES:
+            code_sol.type_text(self, text, line_delay, language, shift_enter)
         else:
-            pyautogui.write(' ' * delta)
-            time.sleep(char_interval * 0.5)
-            self.log(f"  Added {delta} space(s)")
-
-    def _type_content_with_autoclose(self, content, char_interval, pending_closes):
-        i = 0
-        length = len(content)
-
-        while i < length:
-            if self.stop_flag:
-                return
-
-            in_comment, in_string, string_char, in_triple = self._is_comment_or_string(content, i)
-            ch = content[i]
-
-            if not in_comment and not in_string and not in_triple:
-                if i + 2 < length and content[i:i+3] in ('"""', "'''"):
-                    pyautogui.write(content[i:i+3])
-                    self.log("  Typed triple quote")
-                    time.sleep(char_interval * 3)
-                    i += 3
-                    continue
-
-            if in_comment or in_string or in_triple:
-                pyautogui.write(ch)
-                time.sleep(char_interval)
-                i += 1
-                continue
-
-            if ch in self.AUTO_CLOSE_PAIRS:
-                close_char = self.AUTO_CLOSE_PAIRS[ch]
-                pending_closes.append(close_char)
-                pyautogui.write(ch)
-                self.log(f"  Typed opening '{ch}' (pending: {pending_closes})")
-                time.sleep(char_interval)
-                i += 1
-            elif ch in (')', '}', ']', '"'):
-                if pending_closes and pending_closes[-1] == ch:
-                    pending_closes.pop()
-                    pyautogui.press('right')
-                    self.log(f"  Right Arrow for auto-closed '{ch}'")
-                    time.sleep(char_interval)
-                    i += 1
-                else:
-                    pyautogui.write(ch)
-                    time.sleep(char_interval)
-                    i += 1
-            else:
-                pyautogui.write(ch)
-                time.sleep(char_interval)
-                i += 1
-
-    def _is_comment_or_string(self, line, pos):
-        in_comment = False
-        in_string = False
-        string_char = None
-        in_triple = False
-        escaped = False
-        i = 0
-        while i < len(line) and i <= pos:
-            ch = line[i]
-            if not in_comment and not in_string and not in_triple:
-                if ch == '#':
-                    in_comment = True
-                    break
-                if i + 2 < len(line) and line[i:i+3] in ('"""', "'''"):
-                    in_triple = True
-                    string_char = line[i:i+3]
-                    i += 2
-                elif ch in ('"', "'"):
-                    in_string = True
-                    string_char = ch
-            elif in_triple and not escaped:
-                if i + 2 < len(line) and line[i:i+3] == string_char:
-                    in_triple = False
-                    i += 2
-            elif in_string and not escaped:
-                if ch == string_char:
-                    in_string = False
-            escaped = (ch == '\\' and not escaped)
-            i += 1
-        return in_comment, in_string, string_char, in_triple
+            plain_text_sol.type_text(self, text, line_delay, shift_enter)
 
     def stop_typing(self):
         self.stop_flag = True
@@ -932,8 +836,21 @@ class AutoTyper(QMainWindow):
         self.stop_btn.setEnabled(False)
         self.countdown_label.setText("Ready")
         self.countdown_label.setStyleSheet("color: #a6e3a1;")
-        self.status_label.setText("Status: Idle" if not self.stop_flag else "Status: Stopped")
-        self.status_label.setStyleSheet("color: #9399b2;")
+        self.mode_combo.setEnabled(keys.real_supported())
+        if self.stop_flag:
+            reason = " (mouse in a screen corner)" if self.failsafe_hit else ""
+            self.status_label.setText(f"Status: Stopped{reason}")
+            self.status_label.setStyleSheet("color: #f38ba8;")
+        elif keys.skipped:
+            count = keys.skipped
+            self.status_label.setText(
+                f"Status: Done, but {count} character{'' if count == 1 else 's'} "
+                f"had no key on this keyboard and {'was' if count == 1 else 'were'} skipped"
+            )
+            self.status_label.setStyleSheet("color: #fab387;")
+        else:
+            self.status_label.setText("Status: Idle")
+            self.status_label.setStyleSheet("color: #9399b2;")
         self.log("Typing session ended")
 
 

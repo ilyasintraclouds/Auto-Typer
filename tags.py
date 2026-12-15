@@ -1,7 +1,7 @@
 import re
 import time
 
-import pyautogui
+import keys as keys_module
 
 
 # <Tag> body <Tag> is the documented form; </Tag> is accepted as the closer too.
@@ -13,10 +13,11 @@ LOOSE_TAG_PATTERN = re.compile(r"<\s*/?\s*(KeyPress|Wait)\s*>", re.IGNORECASE)
 # A "+" of its own joins keys; anything else is one key token.
 KEY_TOKEN_PATTERN = re.compile(r"\+|[^\s+]+")
 
-# Hardcoded breathing room after every key press. Apps and editors need a
-# moment to act on a key before the next one lands, and a bare sequence of
-# presses is useless if the target has not caught up.
-KEYPRESS_DELAY = 0.5
+# Hardcoded breathing room before and after every key press. Apps need a moment
+# to catch up with the typing before a key lands (a terminal's reverse search
+# has to find its match before Right can accept it), and a moment to act on
+# the key before anything else arrives.
+KEYPRESS_DELAY = 1.0
 
 KEYPRESS_SNIPPET = "<KeyPress>  <KeyPress>"
 KEYPRESS_CARET = len("<KeyPress> ")
@@ -369,18 +370,25 @@ def rest(typer, seconds):
         time.sleep(min(0.05, remaining))
 
 
+def mark_typed(typer):
+    # Something other than a key press went in, so the next press waits first.
+    typer.keys_settled = False
+
+
 def press(typer, combos):
     label = format_keys(combos)
     typer.log(f"  KeyPress {label}")
     typer.report(f"Pressing {label}")
     for keys in combos:
+        # The pause after one press already covers the pause before the next,
+        # so back-to-back presses are KEYPRESS_DELAY apart, not twice that.
+        if not getattr(typer, "keys_settled", False):
+            rest(typer, KEYPRESS_DELAY)
         if typer.stop_flag:
             return
-        if len(keys) == 1:
-            pyautogui.press(keys[0])
-        else:
-            pyautogui.hotkey(*keys)
+        keys_module.hotkey(*keys)
         rest(typer, KEYPRESS_DELAY)
+        typer.keys_settled = True
     typer.remember_keys(label)
 
 
@@ -415,21 +423,31 @@ def execute(typer, segment):
         typer.report(f"Skipped tag: {value}")
 
 
-def type_segments(typer, segments, char_interval, handle_autoclose, pending_closes):
-    for segment in segments:
+def is_gap_between_tags(segments, index):
+    # Whitespace with a tag on both sides only separates the tags, as on a
+    # tag-only line, so it is layout and not typed.
+    kind, value = segments[index]
+    return (
+        kind == "text"
+        and value.strip() == ""
+        and 0 < index < len(segments) - 1
+        and segments[index - 1][0] != "text"
+        and segments[index + 1][0] != "text"
+    )
+
+
+def type_segments(typer, segments, char_interval):
+    for index, segment in enumerate(segments):
         if typer.stop_flag:
             return
         kind, value = segment
 
         if kind != "text":
             execute(typer, segment)
-        elif not value:
-            continue
-        elif handle_autoclose:
-            typer._type_content_with_autoclose(value, char_interval, pending_closes)
-        else:
+        elif value and not is_gap_between_tags(segments, index):
+            mark_typed(typer)
             for character in value:
                 if typer.stop_flag:
                     return
-                pyautogui.write(character)
+                keys_module.write(character)
                 time.sleep(char_interval)

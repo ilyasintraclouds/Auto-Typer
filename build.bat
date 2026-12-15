@@ -27,6 +27,7 @@ pyinstaller --onedir --windowed --noconsole ^
 --add-data "icon.ico;." ^
 --hidden-import=PyQt5.sip ^
 --hidden-import=pyautogui ^
+--hidden-import=pydirectinput ^
 --clean --noconfirm ^
 --name="Auto Typer" ^
 Typer.py

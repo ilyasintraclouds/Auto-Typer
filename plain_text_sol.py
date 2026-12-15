@@ -1,7 +1,6 @@
 import time
 
-import pyautogui
-
+import keys
 import tags
 
 
@@ -19,17 +18,16 @@ def type_text(typer, text, line_delay, shift_enter=False):
         # A line holding nothing but tags is the action itself, so it gets no
         # newline, and the gaps between those tags are not typed either.
         if tags.line_is_tags_only(segments):
-            tags.type_segments(
-                typer, tags.actions_only(segments), char_interval, False, []
-            )
+            tags.type_segments(typer, tags.actions_only(segments), char_interval)
             continue
 
-        tags.type_segments(typer, segments, char_interval, False, [])
+        tags.type_segments(typer, segments, char_interval)
 
         if tags.types_newline(lines, line_idx):
             if shift_enter:
-                pyautogui.hotkey("shift", "enter")
+                keys.hotkey("shift", "enter")
             else:
-                pyautogui.hotkey("ctrl", "enter")
+                keys.hotkey("ctrl", "enter")
+            tags.mark_typed(typer)
             if line_delay > 0:
                 time.sleep(line_delay)

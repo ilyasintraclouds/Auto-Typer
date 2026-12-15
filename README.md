@@ -10,8 +10,11 @@ A simple GUI-based auto typer built with Python. Useful for typing code, command
 
 - Clean and modern dark-themed interface
 - Large text area that preserves formatting (newlines, tabs, spaces, special characters)
+- Live character and line count, and a Clear button (undo with Ctrl+Z)
 - Adjustable delay before typing starts (with countdown)
 - Typing speed control
+- Language presets that type code the way VS Code expects it
+- Real Keystrokes mode (Windows) for apps that ignore ordinary key input
 - Key presses and hotkeys mid-script with `<KeyPress>` tags
 - Per-line waits with `<Wait>` tags, on top of the global line delay
 - Quick Insert tray with your recently used key presses
@@ -63,11 +66,12 @@ minutes, and no stray newline is typed for the tag lines themselves.
   `git branch <KeyPress> Enter <KeyPress>` types the command and then runs it.
 - **Several tags can share one line** and run left to right, mixing both kinds:
   `<KeyPress> Right <KeyPress> <KeyPress> Up <KeyPress> <Wait> 5 <Wait> <KeyPress> Enter <KeyPress>`.
-  On a line that holds only tags, the spaces between them are layout and are not
-  typed into the target.
-- Every key press is followed by a fixed **500 ms** pause, so the target has
-  time to act on one key before the next arrives. It applies to each press in a
-  sequence as well, and is not configurable.
+  The spaces between two tags are layout and are not typed into the target,
+  whether the tags sit on a line of their own or inside a line.
+- Every key press has a fixed **1 second** pause **before and after** it, so the
+  target has caught up with the typing before the key lands and has time to act
+  on it before anything else arrives. Back-to-back presses share the pause, so
+  they are 1 second apart, not 2. It is not configurable.
 - The global **Line Delay** still applies to every typed line. A `<Wait>` tag is
   extra, for the one spot that needs longer.
 - The status bar names the line being typed, and counts a wait down live, as in
@@ -76,6 +80,17 @@ minutes, and no stray newline is typed for the tag lines themselves.
 - A malformed tag stops the run before any typing starts, and the problem is
   shown in the status bar.
 - Tags are not matched across lines; keep each one on a single line.
+
+### Example: complete a command from shell history
+
+```
+<KeyPress> Ctrl + R <KeyPress>
+docker volume <KeyPress> Right <KeyPress> <KeyPress> Enter <KeyPress>
+```
+
+This opens reverse search, types part of a command, accepts the match with
+Right, then runs it with Enter. The pause before Right gives the search time to
+find its match.
 
 ### Key names
 
@@ -102,6 +117,54 @@ The **Quick Insert** row under the text area writes the syntax for you:
 - The **Recent** chips insert a complete tag for a key you have used before,
   most recent first. They are remembered between runs.
 - **All keys...** lists the common keys and combinations to insert.
+
+---
+
+## Language Preset
+
+The **Language** dropdown tells Auto Typer which format you are typing into VS
+Code, and it handles that format the way VS Code does while you type it:
+
+| Language | Indent | VS Code indents the next line after |
+| --- | --- | --- |
+| Python | 4 | `:` and an open bracket; dedents after `return`, `pass`, `raise`, `break`, `continue` |
+| JavaScript, TypeScript, React (JSX) | 2 | an open bracket |
+| Java, C, C++, SQL | 4 | an open bracket |
+| YAML | 2 | `key:`, a bare `-` and an open bracket |
+| TOML | 4 | `[` or `{` (multi-line arrays and inline tables) |
+| Markdown | 2 | nothing; it keeps the previous line's indentation |
+| Plain Text | — | types everything exactly as written, with no editor handling |
+
+- **Auto-closed brackets, quotes and tags** never end up doubled. Whatever VS
+  Code inserts on its own sits to the right of the caret, so before each new
+  line Auto Typer selects to the end of the line and the Enter replaces it.
+- **Indentation** is written to match the script exactly. After each Enter,
+  Auto Typer works out the indentation VS Code just added and adds or removes
+  spaces to reach the script's own. Blank lines keep VS Code's indentation, as
+  they would by hand.
+
+---
+
+## Input Mode
+
+| Mode | Sends | Use it for |
+| --- | --- | --- |
+| Standard | Virtual-key input, through pyautogui | Editors, browsers, chat apps: almost everything |
+| Real Keystrokes | Hardware scan codes, through pydirectinput, as a physical keyboard does | Apps that ignore virtual keys: games, remote desktops, anything reading DirectInput |
+
+Real Keystrokes is **Windows only**, since pydirectinput is. On macOS and Linux
+the option is shown but disabled.
+
+In Real Keystrokes mode, characters with no key on a US keyboard (accents,
+emoji, non-Latin scripts) cannot be typed. They are skipped and counted, and the
+status bar reports how many when the run ends.
+
+Both modes send the arrows, Home, End, Page Up/Down, Insert and Delete as the
+real navigation keys, so they also work with NumLock on, and Shift with them
+selects text as it should.
+
+To abort a run in either mode, press **Stop** or throw the mouse into the top-left corner
+of the screen.
 
 ---
 
